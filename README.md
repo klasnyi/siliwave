@@ -6,7 +6,7 @@ A fishing bot for World of Warcraft with a native macOS window. It finds the bob
 
 **Free and open source** under the [MIT license](LICENSE): use it, read the code, change it, share it. For a Mac with Apple Silicon.
 
-> **Before you use it.** Playing by a program is against the rules of Blizzard and of many private servers, and an account can be banned for it. Siliwave does not hide itself and does not protect from that. Ask the rules of your server first; the risk is yours.
+> **Before you use it.** Playing by a program is against the rules of Blizzard and of many private servers, and an account can be banned for it. Siliwave does not hide its name or its window. The settings file has a `[behavior]` section with random pauses, delays and skipped bites; it comes from the original bot and is off by default. None of this protects from a ban. Ask the rules of your server first; the risk is yours.
 
 ![Siliwave: the picture of the game with the search zone, the catch and the sound graph](docs/siliwave.png)
 
