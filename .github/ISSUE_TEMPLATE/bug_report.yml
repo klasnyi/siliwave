@@ -1,0 +1,27 @@
+name: Something is wrong
+description: Siliwave does not open, does not find the bobber, misses bites
+body:
+  - type: checkboxes
+    attributes:
+      label: Before you write
+      options:
+        - label: Everything on the Get ready page is green and ticked
+          required: true
+        - label: After a cast I see the gold gear over the bobber in the game
+          required: true
+  - type: textarea
+    attributes:
+      label: What happened, and what did you expect?
+      description: A picture of the Fish page helps.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: The last lines of the log
+      description: View page, Log file, Show. Look through it first; it names the windows you have picked.
+      render: text
+  - type: input
+    attributes:
+      label: Version of Siliwave, Mac and macOS
+    validations:
+      required: true

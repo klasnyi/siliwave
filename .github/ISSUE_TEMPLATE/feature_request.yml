@@ -1,0 +1,8 @@
+name: An idea
+description: What Siliwave could do better
+body:
+  - type: textarea
+    attributes:
+      label: What is missing, and when would you use it?
+    validations:
+      required: true
