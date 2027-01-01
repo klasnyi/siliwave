@@ -466,7 +466,7 @@ final class FishingEngine {
         guard let found = refreshWindow(window) else { return }
         let old = window
         window = found
-        if (found.width, found.height) != (old.width, old.height) { sweeping = true }
+        if (found.width, found.height) != (old.width, old.height) { search = nil } // прежний размер шестерёнки нашёл бы постороннее: измерить заново
         if (found.left, found.top, found.width, found.height, found.handle) != (old.left, old.top, old.width, old.height, old.handle) {
             capturer.close()
             capturer.open(found)

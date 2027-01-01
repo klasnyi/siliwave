@@ -245,6 +245,25 @@ func runEngineCheck(log: @escaping (String) -> Void) -> Int32 {
         let (_, lines) = fishPond(behavior: BehaviorConfig(), minutes: 1, pond: pond)
         check(lines.contains { $0.hasPrefix("Пауза") && $0.contains("Mundo de Warcraft") }, "окно: нет строки паузы с именем")
     }
+    do { // другой размер окна: прежний размер шестерёнки нашёл бы на экране постороннее (01.01.2027)
+        final class Old: EngineMatcher {
+            let pond: Pond
+            init(_ pond: Pond) { self.pond = pond }
+            func match(_ frame: CapturedFrame, region: Region?, fullWidth: Int?) -> IconMatch {
+                pond.t < 60 ? pond.match(frame, region: region, fullWidth: fullWidth) : IconMatch(score: 0.9, gold: 1.0, x: 5, y: 5, size: 40)
+            }
+        }
+        let pond = Pond(biteAfterS: 5), old = Old(pond)
+        var larger = pond.window; larger.width = 20; larger.height = 20
+        pond.moves = [(60.0, larger)]
+        let measure: CalibrateFn = { _, _, _, _ in
+            Calibration(iconSizePx: 20, score: pond.bobber ? 0.9 : 0.0, x: 5, y: 5, gold: pond.bobber ? 1.0 : 0.0, prominence: 0.5)
+        }
+        let (_, lines) = fishPond(behavior: BehaviorConfig(), minutes: 2, pond: pond, matcherFactoryOverride: { size -> EngineMatcher in size == 40 ? old : pond },
+                                  calibrateOverride: measure, knownGear: (40, 0.9), matcherNil: true)
+        check(lines.filter { $0.hasPrefix("Измерен размер") }.count == 1 && lines.filter { $0.contains("Поплавок не исчез за") }.count <= 1, // заброс, посреди которого окно сменилось
+              "другой размер окна: \(lines.filter { $0.contains("Измерен размер") || $0.contains("Поплавок не исчез за") })")
+    }
     log("окно: переезд и размер, имя в паузе — ок")
 
     log("секция 3 готова")

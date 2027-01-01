@@ -1,5 +1,10 @@
 # Changes
 
+## 2.1.1
+
+- Fixed: when the game window was off the screen for a moment, Siliwave could take its size for half of the real one. After that it saw the gear in a wrong place and counted no fish until a restart
+- When the game window gets another size, the gear is measured anew instead of being looked for in the old size
+
 ## 2.1
 
 - Loses far fewer casts: a gear that is already found is now held also when it fades a little

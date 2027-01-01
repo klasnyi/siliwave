@@ -24,10 +24,11 @@ struct CapturedFrame {
 let emptyFrame = CapturedFrame(bgr: [], width: 0, height: 0)
 
 /// Пикселей на точку у экрана, где лежит rect (координаты Quartz, начало сверху слева).
-func displayScale(for rect: CGRect) -> Double {
+/// nil — на экранах его нет: игру на весь экран увозит за край переход на другой стол.
+func displayScale(for rect: CGRect) -> Double? {
     var display = CGDirectDisplayID(), count: UInt32 = 0
     guard CGGetDisplaysWithRect(rect, 1, &display, &count) == .success, count > 0,
-          let mode = CGDisplayCopyDisplayMode(display), mode.width > 0 else { return 1.0 }
+          let mode = CGDisplayCopyDisplayMode(display), mode.width > 0 else { return nil }
     return Double(mode.pixelWidth) / Double(mode.width)
 }
 
@@ -46,9 +47,9 @@ func windowVisible(_ info: [String: Any]) -> Bool {
     return r.width >= 1 && r.height >= 1
 }
 
-func windowRef(_ info: [String: Any]) -> WindowRef? {
+func windowRef(_ info: [String: Any], scale known: Double = 1) -> WindowRef? {
     guard let r = windowBounds(info) else { return nil }
-    let scale = displayScale(for: r)
+    let scale = displayScale(for: r) ?? known
     return WindowRef(title: (info[kCGWindowName as String] as? String) ?? (info[kCGWindowOwnerName as String] as? String) ?? "",
                      pid: (info[kCGWindowOwnerPID as String] as? Int).map(Int32.init),
                      left: Int(r.minX.rounded()), top: Int(r.minY.rounded()),
@@ -57,14 +58,14 @@ func windowRef(_ info: [String: Any]) -> WindowRef? {
 }
 
 func listWindowsQuartz() -> [WindowRef] {
-    windowInfos().filter(windowVisible).compactMap(windowRef)
+    windowInfos().filter(windowVisible).compactMap { windowRef($0) }
         .filter { !$0.title.trimmingCharacters(in: .whitespaces).isEmpty }
 }
 
 /// То же окно, где бы оно ни было: свёрнутое и на другом столе тоже; nil — только закрытое.
 func refreshedWindow(_ w: WindowRef) -> WindowRef? {
     let infos = (CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(w.handle)) as? [[String: Any]]) ?? []
-    return infos.first { $0[kCGWindowNumber as String] as? Int == w.handle }.flatMap(windowRef)
+    return infos.first { $0[kCGWindowNumber as String] as? Int == w.handle }.flatMap { windowRef($0, scale: w.scale) }
 }
 
 /// Окна, которые предлагает выбирать: с заголовком, не меньше 50 px, не своё.

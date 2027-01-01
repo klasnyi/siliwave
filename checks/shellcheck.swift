@@ -124,6 +124,9 @@ func runShellCheck() -> Int32 {
          kCGWindowBounds as String: ["X": 0.0, "Y": 0.0, "Width": side, "Height": side]]
     }
     check(frontmostPID([info(1, 0, 500), info(2, 1, 0), info(3, 1, 500)]) == 3, "невидимые окна не считаются передними")
+    // Игра на весь экран: при переходе на другой стол её окно уезжает за край, масштаб остаётся прежним.
+    var away = info(1, 1, 500); away[kCGWindowBounds as String] = ["X": -90000.0, "Y": 0.0, "Width": 500.0, "Height": 500.0]
+    check(windowRef(away, scale: 2)?.width == 1000, "окно за краем экрана: размер \(windowRef(away, scale: 2)?.width ?? 0)")
 
     // 6. Каждая страница собирается на обоих языках, на английском не остаётся русского.
     _ = NSApplication.shared

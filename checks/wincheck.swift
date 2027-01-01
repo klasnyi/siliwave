@@ -58,7 +58,7 @@ func runWinCheck(log: @escaping (String) -> Void) async -> Int32 {
             let w = (bounds["Width"] as? Double) ?? 0, h = (bounds["Height"] as? Double) ?? 0
             log("окно TextEdit: layer=\(layer) alpha=\(alpha) title=«\(title)» \(w)x\(h) pt")
             if layer == 0 && alpha > 0 && !title.isEmpty {
-                let scale = displayScale(for: CGRect(x: x, y: y, width: w, height: h))
+                let scale = displayScale(for: CGRect(x: x, y: y, width: w, height: h)) ?? 1
                 te = WindowRef(title: title, pid: pid, left: Int(x.rounded()), top: Int(y.rounded()),
                                width: Int((w * scale).rounded()), height: Int((h * scale).rounded()),
                                handle: (info[kCGWindowNumber as String] as? Int) ?? 0, scale: scale)
