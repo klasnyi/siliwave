@@ -69,6 +69,12 @@ Only the Command Line Tools of Xcode are needed.
 
 Ideas, errors and changes are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Want it on Windows or Linux?
+
+Take the code and make a version of your own: the license allows it. Finding the bobber, recognizing the splash and the fishing loop are written in Swift and can be ported. The window, the picture of the screen, the sound and the key presses are made for macOS and have to be written anew.
+
+It is easier to start from [version 0.2 in Python](https://github.com/klasnyi/siliwave/tree/v0.2): it already has code for Windows and Linux, which we have not tried. If you make one, [write to us](../../issues), and we will add a link.
+
 ## Where it comes from
 
 Siliwave grew from [WoW Fishing Forever](https://github.com/rsamf/wow-fishing-forever) by Richard Franklin. The way it recognizes the bobber and the splash, and the fishing itself, come from his work; version 2 is written anew in Swift, with a window of its own.
