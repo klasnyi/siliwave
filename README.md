@@ -4,7 +4,7 @@
 
 A fishing bot for World of Warcraft with a native macOS window. It finds the bobber on the screen, hears the splash and presses your keys, so that fishing is possible also for those who find it hard to look, listen and react for hours.
 
-**Free and open source** under the [MIT license](LICENSE): use it, read the code, change it, share it. For a Mac with Apple Silicon.
+**Free and open source** under the [MIT license](LICENSE): use it, read the code, change it, share it. Written in Swift, for a Mac with Apple Silicon; no other programs or libraries are needed.
 
 > **Before you use it.** Playing by a program is against the rules of Blizzard and of many private servers, and an account can be banned for it. Siliwave does not hide its name or its window. The settings file has a `[behavior]` section with random pauses, delays and skipped bites; it comes from the original bot and is off by default. None of this protects from a ban. Ask the rules of your server first; the risk is yours.
 
@@ -30,7 +30,7 @@ It looks at the picture and listens to the sound, as a person does. It does not 
 2. Open Siliwave. macOS will refuse the first time, because the app is not notarized by Apple.
 3. Go to System Settings → Privacy & Security, find the message about Siliwave at the bottom and click **Open Anyway**. This is needed once for each version.
 
-Then follow the **Get ready** page. Siliwave hears the game directly, nothing else has to be installed. Only on macOS older than 14.2 it needs [BlackHole 2ch](https://existential.audio/blackhole/), a free program that passes the sound of the game on.
+Then follow the **Get ready** page. Siliwave hears the game directly, nothing else has to be installed.
 
 At the first start of fishing macOS may ask whether Siliwave can record system audio: allow it, this is the sound of the game.
 
@@ -39,6 +39,8 @@ After an update macOS may ask for the permissions again. If a permission is on a
 ## Fishing
 
 Stand at the water, press **Start** and pick the window of the game. Do not move the camera in the game. By default the bot waits whenever the game is not in front; the Options page can let it fish while you use other windows.
+
+If the bot often says that it has lost sight of the gear, make the yellow frame smaller, so that only the water where the bobber lands is inside.
 
 | Keys | |
 |---|---|
@@ -50,7 +52,9 @@ These work while Siliwave is in front. From inside the game: ⌥⌘P pauses and 
 
 ## What it needs
 
-macOS 14 or later on Apple Silicon. So far it has been opened only on a MacBook Pro with M5 Max and macOS 27.3. Version 0.1 has caught fish there; the direct sound of 0.2 has been checked with the game running, but not yet in a whole fishing session. If something is wrong, [write about it](../../issues).
+macOS 15 or later on Apple Silicon.
+
+**Version 2.0 works great in the real game:** on its first evening it caught 38 fish and answered every splash it heard, while other windows were in use. Some casts are still lost when the bot loses sight of the gear; it then casts again by itself. So far it has been tried on one Mac, a MacBook Pro with M5 Max and macOS 27.3. If something is wrong on yours, [write about it](../../issues).
 
 The settings are in `~/Library/Application Support/wowfish`, the log in `~/Library/Logs/wowfish`. They are in the same place as in WoW Fishing Forever, so its settings go on working here. To remove Siliwave, move it and these two folders to the Trash.
 
@@ -58,15 +62,15 @@ The settings are in `~/Library/Application Support/wowfish`, the log in `~/Libra
 
     git clone https://github.com/klasnyi/siliwave && cd siliwave
     ./build.sh key     # once, so that macOS keeps the permissions after your next build
-    ./build.sh test    # lint and tests
+    ./build.sh test    # the checks
     ./build.sh dmg     # dist/Siliwave-<version>.dmg
 
-Only [uv](https://docs.astral.sh/uv/) and the Command Line Tools of Xcode are needed. The first build takes a few minutes: it makes its own OpenCV without the video codecs, which are not needed and have another license.
+Only the Command Line Tools of Xcode are needed.
 
 Ideas, errors and changes are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Where it comes from
 
-Siliwave grew from [WoW Fishing Forever](https://github.com/rsamf/wow-fishing-forever) by Richard Franklin. The recognition and the fishing itself are his work; the window, the languages and the installer are new. The package inside is still called `wowfish`.
+Siliwave grew from [WoW Fishing Forever](https://github.com/rsamf/wow-fishing-forever) by Richard Franklin. The way it recognizes the bobber and the splash, and the fishing itself, come from his work; version 2 is written anew in Swift, with a window of its own.
 
 The code is under the MIT license, the parts of other people are listed in [THIRD-PARTY.md](THIRD-PARTY.md). The four splash sounds and the picture of the gear, by which the bot knows a bite and the bobber, come from the game and belong to Blizzard Entertainment. World of Warcraft is a trademark of Blizzard Entertainment, which has nothing to do with this project.

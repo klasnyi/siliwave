@@ -7,10 +7,8 @@ permissions:
   contents: read
 jobs:
   test:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0 # the version of the package comes from the tags
-      - uses: astral-sh/setup-uv@v10.3.3
       - run: ./build.sh test
+      - run: ./build.sh

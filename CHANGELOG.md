@@ -1,5 +1,15 @@
 # Changes
 
+## 2.0
+
+Written anew in Swift. No Python, no OpenCV, no other libraries inside: only what macOS has.
+
+- It has caught fish in the real game, with the direct sound and while other windows were in use
+- When macOS fails to give a picture of the game for a moment, the fishing goes on instead of stopping
+- The settings, the search zone and the permissions of 0.2 are kept
+- The window, the pages and the keys are the same
+- Needs macOS 15 or later. The commands for the terminal and for Linux and Windows are gone; they stay in [0.2](https://github.com/klasnyi/siliwave/tree/v0.2)
+
 ## 0.2
 
 - BlackHole is not needed any more: from macOS 14.2 on Siliwave hears the game directly, and only the game
