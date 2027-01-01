@@ -78,7 +78,10 @@ func cropped(_ f: CapturedFrame, _ box: Box) -> CapturedFrame {
     let w = min(box.2, f.width - x0), h = min(box.3, f.height - y0)
     var out = [UInt8]()
     out.reserveCapacity(w * h * 3)
-    for y in y0..<(y0 + h) { out += f.bgr[((y * f.width + x0) * 3)..<((y * f.width + x0 + w) * 3)] }
+    for y in y0..<(y0 + h) {
+        let from: Int = (y * f.width + x0) * 3
+        out += f.bgr[from..<(from + w * 3)]
+    }
     return CapturedFrame(bgr: out, width: w, height: h)
 }
 
