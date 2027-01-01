@@ -4,7 +4,7 @@ import AppKit
 import UserNotifications
 
 let siliwaveName = "Siliwave"
-let appVersion = "2.0"
+let appVersion = "2.1"
 let pollS = 0.05
 let logKept = 1000
 let pageFish = 1, pageReady = 3, pageKeys = 4, pageRules = 5, pageView = 7

@@ -54,7 +54,7 @@ These work while Siliwave is in front. From inside the game: ⌥⌘P pauses and 
 
 macOS 15 or later on Apple Silicon.
 
-**Version 2.0 works great in the real game:** on its first evening it caught 38 fish and answered every splash it heard, while other windows were in use. Some casts are still lost when the bot loses sight of the gear; it then casts again by itself. So far it has been tried on one Mac, a MacBook Pro with M5 Max and macOS 27.3. If something is wrong on yours, [write about it](../../issues).
+**It works great in the real game:** on its first evening version 2.0 caught 38 fish and answered every splash it heard, while other windows were in use. Version 2.1 loses sight of the gear much more rarely; when it does, it casts again by itself. So far it has been tried on one Mac, a MacBook Pro with M5 Max and macOS 27.3. If something is wrong on yours, [write about it](../../issues).
 
 The settings are in `~/Library/Application Support/wowfish`, the log in `~/Library/Logs/wowfish`. They are in the same place as in WoW Fishing Forever, so its settings go on working here. To remove Siliwave, move it and these two folders to the Trash.
 

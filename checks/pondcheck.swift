@@ -44,6 +44,19 @@ func runPondCheck(background: Bool, quiet: Bool) -> Int32 {
     spin(2)
     guard let win = windowChoices().first(where: { $0.window.pid == game.processIdentifier }) else { print("НЕ СОВПАЛО: окна игры нет в списке"); return 1 }
     print("окно в списке: \(win.window.title) \(win.window.width)x\(win.window.height), похоже на игру: \(win.guess)")
+    // кусок и уменьшенный снимок — те же пиксели, что у полного; снимать можно только не с главного потока
+    var same: Bool?
+    Thread.detachNewThread {
+        let eye = ScreenCapturer(ownPixels: background)
+        eye.open(win.window)
+        let box: Box = (301, 203, 333, 211)
+        guard let whole = try? eye.grab(nil), let part = try? eye.grab(box), let small = try? eye.grabSmall(640) else { same = false; return }
+        same = part.bgr == cropped(whole, box).bgr && small.width == min(640, whole.width)
+    }
+    let asked = Date()
+    while same == nil, Date().timeIntervalSince(asked) < 20 { spin(0.05) }
+    if same != true { print("НЕ СОВПАЛО: кусок снимка"); return 1 }
+    print("ок: кусок снимка совпал до пикселя")
     let p = try! Presenter()
     if quiet { p.input = QuietInput(pid: game.processIdentifier) }
     let t = Date()

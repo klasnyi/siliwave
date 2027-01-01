@@ -42,12 +42,24 @@ func runShellCheck() -> Int32 {
     // Сбой снимка: короткий переживаем, долгий называем, закрытое окно не ждём.
     var tries = 0
     func flaky(_ failures: Int) throws -> Int { tries += 1; if tries <= failures { throw NSError(domain: "x", code: 1) }; return tries }
-    check((try? retried(forS: 1, pauseS: 0.01, while: { true }) { try flaky(3) }) == 4, "короткий сбой снимка не останавливает ловлю")
+    check((try? retried(forS: 1, pauseS: 0.01, while: { _ in true }) { try flaky(3) }) == 4, "короткий сбой снимка не останавливает ловлю")
     tries = 0
-    do { _ = try retried(forS: 0.05, pauseS: 0.01, while: { true }) { try flaky(.max) }; check(false, "долгий сбой снимка должен быть ошибкой") }
-    catch { check(tries > 1 && saidError(error) == noPictureText && !hasCyrillic(tr(noPictureText)), "долгий сбой снимка назван словами") }
+    do { _ = try retried(forS: 0.05, pauseS: 0.01, while: { _ in true }) { tries += 1; throw PlainError("why") }; check(false, "долгий сбой снимка должен быть ошибкой") }
+    catch { check(tries > 1 && saidError(error).contains("(why); верните окно") && !hasCyrillic(tr(saidError(error))), "долгий сбой снимка назван словами: \(tr(saidError(error)))") }
     tries = 0
-    check((try? retried(while: { false }) { try flaky(.max) }) == nil && tries == 1, "закрытое окно не ждём")
+    check((try? retried(while: { _ in false }) { try flaky(.max) }) == nil && tries == 1, "закрытое окно не ждём")
+    check(accessDenied(NSError(domain: "com.apple.ScreenCaptureKit.SCStreamErrorDomain", code: -3801)) && !accessDenied(NSError(domain: "com.apple.ScreenCaptureKit.SCStreamErrorDomain", code: -3811)), "отозванный доступ узнаётся")
+
+    // Кусок снимка: от целых точек, с отрезанными краями, внутри кадра.
+    let odd = shotPlan(.piece((1201, 701, 719, 441)), width: 3600, height: 2338, scale: 2)
+    check(odd.area == CGRect(x: 592, y: 336, width: 368, height: 235) && odd.w == 736 && odd.h == 470 && odd.trim! == (17, 29, 719, 441), "кусок с нечётного места \(odd)")
+    let edge = shotPlan(.piece((3500, 2300, 720, 468)), width: 3600, height: 2338, scale: 2)
+    check(edge.area == CGRect(x: 1744, y: 1136, width: 56, height: 33) && edge.trim! == (12, 28, 100, 38), "кусок у края кадра \(edge)")
+    let off = shotPlan(.piece((0, 0, 1400, 940)), width: 1400, height: 940, scale: 2, corner: CGPoint(x: 51, y: 83))
+    check(off.area == CGRect(x: -3, y: -3, width: 703, height: 473) && off.trim! == (6, 6, 1400, 940), "окно не с ровного места \(off)")
+    check(shotPlan(.small(1280), width: 3600, height: 2338, scale: 2).h == 831 && shotPlan(.small(1280), width: 900, height: 600, scale: 1).w == 900, "уменьшенный снимок")
+    let lost = describeEngineEvent(EIconLost(0, "оценки 0.78, 0.70, 0.65 при пороге 0.81, золотистость 0.20, 0.10, 0.05 при пороге 0.12"))
+    check(!hasCyrillic(tr(lost)), "потеря шестерёнки по-английски: \(tr(lost))")
 
     // 2. Настройки: формы записи TOML, которые пишут 0.2 и человек.
     func read(_ text: String) -> Result<Config, Error> {

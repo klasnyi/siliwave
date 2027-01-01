@@ -21,6 +21,7 @@ struct CapturedFrame {
     var width: Int
     var height: Int
 }
+let emptyFrame = CapturedFrame(bgr: [], width: 0, height: 0)
 
 /// Пикселей на точку у экрана, где лежит rect (координаты Quartz, начало сверху слева).
 func displayScale(for rect: CGRect) -> Double {
@@ -79,29 +80,57 @@ func frontmostPID(_ infos: [[String: Any]] = windowInfos()) -> Int32? {
     infos.lazy.filter(windowVisible).compactMap { ($0[kCGWindowOwnerPID as String] as? Int).map(Int32.init) }.first
 }
 
+/// Что снимать: весь кадр, его кусок (в пикселях кадра) или весь кадр, уменьшенный до ширины.
+enum Shot { case whole, piece(Box), small(Int) }
+
+/// Область снимка в точках, размер картинки и лишние края. Кусок начинается с места,
+/// кратного 16 точкам: с других macOS чуть смазывает картинку (замер 01.01.2027). corner — где кадр лежит на экране.
+func shotPlan(_ shot: Shot, width: Int, height: Int, scale: Double, corner: CGPoint = .zero) -> (area: CGRect?, w: Int, h: Int, trim: Box?) {
+    switch shot {
+    case .whole: return (nil, width, height, nil)
+    case let .small(limit):
+        if width <= limit { return (nil, width, height, nil) }
+        return (nil, limit, max(1, Int((Double(height) * Double(limit) / Double(width)).rounded(.toNearestOrEven))), nil)
+    case let .piece(box):
+        func side(_ from: Int, _ length: Int, _ all: Int, _ corner: Double) -> (at: Int, points: Double, count: Double, px: Int, inside: Int, left: Int) {
+            let a = min(max(from, 0), all), b = min(max(from + length, a), all)
+            let first = ((Double(a) / scale + corner) / 16).rounded(.down) * 16 - corner, last = (Double(b) / scale).rounded(.up)
+            let at = Int((first * scale).rounded())
+            return (at, first, last - first, Int(((last - first) * scale).rounded()), a - at, b - a)
+        }
+        let x = side(box.0, box.2, width, corner.x), y = side(box.1, box.3, height, corner.y)
+        return (CGRect(x: x.points, y: y.points, width: x.count, height: y.count), x.px, y.px, (x.inside, y.inside, x.left, y.left))
+    }
+}
+
 /// Снимок окна его же пикселями: SCScreenshotManager, работает и когда окно закрыто другим.
-func snapshotWindow(_ win: WindowRef, timeoutS: Double = 5) async throws -> CapturedFrame {
+/// content — список окон от прошлого раза: собирать его на каждый снимок дорого.
+func snapshotWindow(_ win: WindowRef, _ shot: Shot = .whole, content known: SCShareableContent? = nil) async throws -> CapturedFrame {
     _ = NSApplication.shared
-    let content = try await awaitValue { try await SCShareableContent.current }
+    let content = if let known { known } else { try await awaitValue { try await SCShareableContent.current } }
     guard let scWin = content.windows.first(where: { UInt32($0.windowID) == UInt32(win.handle) }) else {
         throw NSError(domain: "capture", code: 2, userInfo: [NSLocalizedDescriptionKey: "окно не найдено в ScreenCaptureKit"])
     }
     let filter = SCContentFilter(desktopIndependentWindow: scWin)
     let config = SCStreamConfiguration()
     config.ignoreShadowsSingleWindow = true // тень сдвинула бы картинку
-    config.width = win.width
-    config.height = win.height
+    let plan = shotPlan(shot, width: win.width, height: win.height, scale: win.scale)
+    if let trim = plan.trim, trim.2 == 0 || trim.3 == 0 { return emptyFrame } // кусок целиком за краем
+    if let area = plan.area { config.sourceRect = area }
+    config.width = plan.w
+    config.height = plan.h
     config.showsCursor = false
     let img = try await awaitValue { try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) }
-    return cgImageToFrame(img, w: win.width, h: win.height)
+    let frame = cgImageToFrame(img, w: plan.w, h: plan.h)
+    return plan.trim.map { cropped(frame, $0) } ?? frame
 }
 
 /// Область экрана, где окно, в пикселях экрана; что лежит сверху, попадёт в снимок.
-func snapshotScreenRegion(_ win: WindowRef, timeoutS: Double = 5) async throws -> CapturedFrame {
+func snapshotScreenRegion(_ win: WindowRef, _ shot: Shot = .whole, content known: SCShareableContent? = nil) async throws -> CapturedFrame {
     _ = NSApplication.shared
     let rect = CGRect(x: Double(win.left), y: Double(win.top),
                       width: Double(win.width) / win.scale, height: Double(win.height) / win.scale)
-    let content = try await awaitValue { try await SCShareableContent.current }
+    let content = if let known { known } else { try await awaitValue { try await SCShareableContent.current } }
     func seen(_ d: SCDisplay) -> CGFloat {
         let r = d.frame.intersection(rect)
         return r.isNull ? 0 : r.width * r.height
@@ -112,13 +141,19 @@ func snapshotScreenRegion(_ win: WindowRef, timeoutS: Double = 5) async throws -
     // shortcut: окно на стыке двух мониторов видно частью; склеивать снимки, если кому-то понадобится
     let part = display.frame.intersection(rect)
     let config = SCStreamConfiguration()
-    config.sourceRect = part.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
-    config.width = Int((part.width * win.scale).rounded())
-    config.height = Int((part.height * win.scale).rounded())
+    let corner = part.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+    let w = Int((part.width * win.scale).rounded()), h = Int((part.height * win.scale).rounded())
+    let exact = if case .whole = shot { Shot.piece((0, 0, w, h)) } else { shot }
+    let plan = shotPlan(exact, width: w, height: h, scale: win.scale, corner: corner.origin)
+    if let trim = plan.trim, trim.2 == 0 || trim.3 == 0 { return emptyFrame }
+    config.sourceRect = plan.area?.offsetBy(dx: corner.minX, dy: corner.minY) ?? corner
+    config.width = plan.w
+    config.height = plan.h
     config.showsCursor = false
     let filter = SCContentFilter(display: display, excludingWindows: [])
     let img = try await awaitValue { try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) }
-    return cgImageToFrame(img, w: config.width, h: config.height)
+    let frame = cgImageToFrame(img, w: plan.w, h: plan.h)
+    return plan.trim.map { cropped(frame, $0) } ?? frame
 }
 
 /// CGImage в BGR-массив нужного размера: рисуем в BGRA-контекст и разворачиваем.

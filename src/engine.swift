@@ -29,7 +29,7 @@ struct EngineStats {
 func EState(_ t: Double, _ s: EngineState, _ did: String, _ next: String) -> EngineEvent { .stateChanged(t: t, state: s, did: did, next: next) }
 func EIconFound(_ t: Double, _ score: Double, _ x: Int, _ y: Int) -> EngineEvent { .iconFound(t: t, score: score, x: x, y: y) }
 func ECalibrated(_ t: Double, _ size: Int, _ score: Double) -> EngineEvent { .calibrated(t: t, size: size, score: score) }
-func EIconLost(_ t: Double) -> EngineEvent { .iconLost(t: t) }
+func EIconLost(_ t: Double, _ detail: String) -> EngineEvent { .iconLost(t: t, detail: detail) }
 func EBiteHeard(_ t: Double, _ clip: String, _ score: Double) -> EngineEvent { .biteHeard(t: t, clip: clip, score: score) }
 func EKeyPressed(_ t: Double, _ key: String, _ why: String) -> EngineEvent { .keyPressed(t: t, key: key, why: why) }
 func ECaught(_ t: Double) -> EngineEvent { .caught(t: t) }
@@ -46,7 +46,7 @@ enum EngineEvent {
     case stateChanged(t: Double, state: EngineState, did: String, next: String)
     case iconFound(t: Double, score: Double, x: Int, y: Int)
     case calibrated(t: Double, size: Int, score: Double)
-    case iconLost(t: Double)
+    case iconLost(t: Double, detail: String)
     case biteHeard(t: Double, clip: String, score: Double)
     case keyPressed(t: Double, key: String, why: String)
     case caught(t: Double)
@@ -73,7 +73,7 @@ func describeEngineEvent(_ e: EngineEvent) -> String {
     case let .stateChanged(_, _, did, next): return "\(did). \(next)."
     case let .iconFound(_, score, x, y): return String(format: "Иконка-шестерёнка найдена в (%d, %d), оценка %.2f", x, y, score)
     case let .calibrated(_, size, score): return String(format: "Измерен размер шестерёнки: %d пикс (оценка %.2f)", size, score)
-    case .iconLost: return "Шестерёнка потеряна из виду"
+    case let .iconLost(_, detail): return "Шестерёнка потеряна: \(detail)"
     case let .biteHeard(_, clip, score): return String(format: "Слышу всплеск (%.2f, %@)", score, clip)
     case let .keyPressed(_, key, why):
         switch why {
@@ -130,6 +130,11 @@ protocol EngineCapturer: AnyObject {
     func open(_ window: WindowRef)
     func close()
     func grab(_ box: Box?) throws -> CapturedFrame
+    func grabSmall(_ width: Int) throws -> CapturedFrame // весь кадр, уменьшенный, для показа
+}
+
+extension EngineCapturer {
+    func grabSmall(_ width: Int) throws -> CapturedFrame { try grab(nil) }
 }
 
 protocol EngineInput: AnyObject {
@@ -212,6 +217,8 @@ let measureAfterS = 1.5
 let focusWaitS = 1.0
 let quitTries = 3
 let iconThresholdDefault: Float = 0.75
+/// Найденную шестерёнку держим мягче, чем ищем новую: на волне оценка проседает до 0,78, у исчезнувшей 0,59 (журнал 01.01.2027).
+let iconKeepThreshold: Float = 0.70
 
 typealias CalibrateFn = (CapturedFrame, Int, Region, ((Double, IconMatch?) -> Void)?) -> Calibration
 
@@ -254,6 +261,8 @@ final class FishingEngine {
     private var iconSize = 0
     private var iconFrame = (w: 0, h: 0) // снимок бывает меньше окна: окно частью за краем экрана
     private var misses = 0
+    private var nothingToSee = false
+    private var missed: [IconMatch] = [] // что было видно в этих промахах, для журнала
     private var lastBoxGrab = -Double.infinity
     private var lastAudio: Double? = nil
     private var audioFrames = 0
@@ -328,6 +337,7 @@ final class FishingEngine {
     }
 
     func stopEngine() { stop = true }
+    var interrupted: Bool { stop || userPaused }
     func pause() { userPaused = true }
     func resume() { userPaused = false }
     func setZone(_ z: Region) { zone = z }
@@ -358,6 +368,7 @@ final class FishingEngine {
             return
         }
         do { try _step(now) } catch {
+            if interrupted { return } // «Стоп» и «Пауза» важнее сбоя, следующий шаг их выполнит
             emit(EError(t(), saidError(error)))
             _finish("error")
         }
@@ -488,6 +499,7 @@ final class FishingEngine {
 
     private func _acquire(_ now: Double) throws {
         let frame = try capturer.grab(nil)
+        iconFrame = (frame.width, frame.height)
         _maybePreview(now, frame)
         let zone = self.zone
         if let search {
@@ -566,8 +578,7 @@ final class FishingEngine {
     private func _found(_ frame: CapturedFrame, _ m: IconMatch) {
         iconXY = (m.x, m.y)
         iconSize = m.size
-        iconFrame = (frame.width, frame.height)
-        misses = 0
+        misses = 0; missed = []
         lastBoxGrab = clock()
         emit(EIconFound(t(), Double(m.score), m.x, m.y))
         lastPreview = -Double.infinity
@@ -599,7 +610,9 @@ final class FishingEngine {
         }
         let seen = try _track(now)
         if seen == false && misses >= lostAfter {
-            emit(EIconLost(t()))
+            let scores = missed.map { String(format: "%.2f", Double($0.score)) }.joined(separator: ", ")
+            let golds = missed.map { String(format: "%.2f", Double($0.gold)) }.joined(separator: ", ")
+            emit(EIconLost(t(), String(format: "оценки %@ при пороге %.2f, золотистость %@ при пороге %.2f", scores, Double(min(threshold, iconKeepThreshold)), golds, Double(goldMin))))
             _miss("Шестерёнка потеряна из виду")
             return
         }
@@ -613,6 +626,10 @@ final class FishingEngine {
 
     private func _afterInteract(_ now: Double) throws {
         let seen = try _track(now)
+        if seen == false && nothingToSee { // окно растянули или увели за край: про поплавок ничего не известно
+            _miss("Окно игры изменилось, улов не засчитан")
+            return
+        }
         if seen == false {
             stats.catches += 1
             stats.elapsedS = elapsed()
@@ -650,13 +667,14 @@ final class FishingEngine {
         let (w, h) = iconFrame
         let (x0, y0, x1, y1) = Region.around(x, y, w, h, margin: 0.10).toBox(w, h)
         let crop = try capturer.grab((x0, y0, x1 - x0, y1 - y0))
+        nothingToSee = crop.width == 0
         let m = matcher!.match(crop, region: nil, fullWidth: w)
-        if m.accepted(threshold) {
+        if m.accepted(min(threshold, iconKeepThreshold)) {
             iconXY = (x0 + m.x, y0 + m.y)
-            misses = 0
+            misses = 0; missed = []
             return true
         }
-        misses += 1
+        misses += 1; missed.append(m)
         return false
     }
 
@@ -740,16 +758,18 @@ final class FishingEngine {
         lastPreview = now
         var f = frame
         if f == nil {
-            guard let grabbed = try? capturer.grab(nil) else { return }
+            guard let grabbed = try? capturer.grabSmall(previewWidth) else { return }
             f = grabbed
         }
         var fr = f!
-        let scale = min(1.0, Double(previewWidth) / Double(max(1, fr.width)))
+        let taken = frame == nil && iconFrame.w > 0 ? Double(fr.width) / Double(iconFrame.w) : 1.0 // уже уменьшен при съёмке
+        var scale = min(1.0, Double(previewWidth) / Double(max(1, fr.width)))
         if scale < 1.0 && fr.width > 0 {
             let dw = max(1, Int((Double(fr.width) * scale).rounded(.toNearestOrEven)))
             let dh = max(1, Int((Double(fr.height) * scale).rounded(.toNearestOrEven)))
             fr = CapturedFrame(bgr: resizeAreaBgr(fr.bgr, srcW: fr.width, srcH: fr.height, dstW: dw, dstH: dh), width: dw, height: dh)
         }
+        scale *= taken // место шестерёнки — в пикселях полного кадра
         var box: (Int, Int, Int, Int)? = nil
         var score: Double? = nil
         var x = 0, y = 0, side = 0

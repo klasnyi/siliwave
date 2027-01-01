@@ -46,20 +46,30 @@ final class Pond: EngineCapturer, EngineInput, EngineAudio, EngineDetector, Engi
 
     func open(_ window: WindowRef) { opened.append(window) }
     func close() {}
+    var onFail: () -> Void = {}
+    var emptyAfterF = false, empty = false // окно растянули сразу после нажатия
     var grabFailsAt = Double.infinity, keyFails = "", blindAfterF = false
     func grab(_ box: Box?) throws -> CapturedFrame {
-        if t >= grabFailsAt { throw PlainError("снимка нет") }
+        if t >= grabFailsAt { onFail(); throw PlainError("снимка нет") }
+        if empty && box != nil { return emptyFrame }
         return CapturedFrame(bgr: [UInt8](repeating: (bobber || decoy) ? 255 : 0, count: 300), width: 10, height: 10)
+    }
+    var tracked: Float = 0.9 // оценка уже найденной шестерёнки
+    var small = false // снимок для показа вдвое меньше полного
+    func grabSmall(_ width: Int) throws -> CapturedFrame {
+        if !small { return try grab(nil) }
+        return CapturedFrame(bgr: [UInt8](repeating: bobber ? 255 : 0, count: 75), width: 5, height: 5)
     }
     func match(_ frame: CapturedFrame, region: Region?, fullWidth: Int?) -> IconMatch {
         let r = region ?? fullRegion
         let any = frame.bgr.contains { $0 != 0 }
         let seen = any && r.left <= 0.5 && 0.5 <= r.right && r.top <= 0.5 && 0.5 <= r.bottom
-        return IconMatch(score: seen ? 0.9 : 0.0, gold: 1.0, x: 5, y: 5, size: 4)
+        return IconMatch(score: seen ? (engine?.state == .casting ? 0.9 : tracked) : 0.0, gold: 1.0, x: 5, y: 5, size: 4)
     }
     func pressKey(_ key: String, holdS: Double) throws {
         if key == keyFails { throw PlainError("клавиша не нажалась") }
         if key == "f" && blindAfterF { grabFailsAt = t }
+        if emptyAfterF { empty = key == "f" }
         pressed.append((t, key, holdS))
         pressedInto.append(front)
         if bobber { pressedWithBobber.append(key) }
@@ -504,6 +514,48 @@ func runEngineCheck(log: @escaping (String) -> Void) -> Int32 {
         check(renewals.map { $0.1 } == ["3", "4"], "снятие: порядок \(renewals.map { $0.1 })")
     }
     log("тайминги: порядок, интервалы, между забросами, снятие — ок")
+
+    // Найденную держим с 0,70, новую ищем с прежним порогом.
+    for (score, kept) in [(Float(0.72), true), (0.65, false)] {
+        let pond = Pond(); pond.biteAfterS = 10; pond.tracked = score
+        let (_, lines) = fishPond(behavior: BehaviorConfig(), minutes: 0.5, pond: pond)
+        check(lines.contains { $0.contains("потеряна") } != kept && lines.contains { $0.contains("что-то поймано") } == (kept && !pond.pressed.filter { $0.1 == "f" }.isEmpty), "слежение при оценке \(score): \(lines.suffix(3))")
+    }
+
+    // Потеря шестерёнки: в журнале все три оценки, заброс продолжается.
+    do {
+        let pond = Pond(); pond.biteAfterS = 60
+        let (_, lines) = fishPond(behavior: BehaviorConfig(), minutes: 1, pond: pond, eachStep: { e in
+            // на миг пропала и вернулась: в журнал идут только оценки самой потери
+            let age = pond.t - pond.castAt
+            if e.state == .waitBite { pond.bobber = age < 2 || (2.3...4).contains(age) }
+        })
+        check(lines.contains("Шестерёнка потеряна: оценки 0.00, 0.00, 0.00 при пороге 0.70, золотистость 1.00, 1.00, 1.00 при пороге 0.12"), "оценки при потере: \(lines.first { $0.contains("потеряна") } ?? "нет")")
+    }
+
+    // Рамка на уменьшенной картинке стоит там же, где на полной.
+    do {
+        let pond = Pond(); pond.small = true; pond.biteAfterS = 5
+        _ = fishPond(behavior: BehaviorConfig(), minutes: 0.5, pond: pond, previewS: 0.2)
+        let boxes = pond.previews.filter { $0.frame.width == 5 }.compactMap(\.box)
+        check(boxes.count > 5 && boxes[0] == (2, 2, 2, 2), "рамка на уменьшенной картинке: \(boxes.count), \(boxes.first.map { "\($0)" } ?? "нет")")
+    }
+
+    do {
+        let pond = Pond(); pond.emptyAfterF = true
+        let (_, lines) = fishPond(behavior: BehaviorConfig(), minutes: 1, pond: pond)
+        check(!lines.contains { $0.contains("что-то поймано") } && lines.contains { $0.contains("улов не засчитан") }, "растянутое окно — не улов: \(lines.suffix(3))")
+    }
+
+    // «Стоп» во время сбоя снимка — это «вами», а не ошибка; «Пауза» ловлю не заканчивает.
+    for pauses in [false, true] {
+        let pond = Pond(); pond.biteAfterS = 60
+        pond.onFail = { [weak pond] in pauses ? pond?.engine?.pause() : pond?.engine?.stopEngine() }
+        pond.grabFailsAt = 5
+        let (_, lines) = fishPond(behavior: BehaviorConfig(), minutes: 0.5, pond: pond)
+        check(!lines.contains { $0.contains("Ошибка") } && (pauses ? lines.last?.contains("Остановлено") == false : lines.last == "Остановлено (вами)"),
+              "\(pauses ? "пауза" : "стоп") во время сбоя снимка: \(lines.suffix(2))")
+    }
 
     // 12. Сбой снимка или клавиши — ошибка и остановка, а не пойманная рыба.
     for at in [1.0, 2.0, 3.0, 5.0, 8.0] {

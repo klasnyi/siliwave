@@ -86,35 +86,62 @@ func cropped(_ f: CapturedFrame, _ box: Box) -> CapturedFrame {
 }
 
 /// Повторяет неудавшееся, пока есть смысл: окно игры на миг уходит с экрана, и macOS не даёт снимок.
-func retried<T>(forS: Double = 5, pauseS: Double = 0.25, while worth: () -> Bool, _ body: () throws -> T) throws -> T {
+func retried<T>(forS: Double = 5, pauseS: Double = 0.25, while worth: (Error) -> Bool, _ body: () throws -> T) throws -> T {
     let deadline = Date().addingTimeInterval(forS)
     while true {
         do { return try body() } catch {
-            if !worth() { throw error }
-            if Date() >= deadline { throw NSError(domain: "capture", code: 12, userInfo: [NSLocalizedDescriptionKey: noPictureText]) }
+            if !worth(error) { throw error }
+            if Date() >= deadline {
+                throw NSError(domain: "capture", code: 12, userInfo: [NSLocalizedDescriptionKey:
+                    "macOS не даёт снимок окна игры (\(error.localizedDescription)); верните окно на экран и нажмите «Старт»"])
+            }
             usleep(UInt32(pauseS * 1_000_000))
         }
     }
 }
-let noPictureText = "macOS не даёт снимок окна игры; верните окно на экран и нажмите «Старт»"
+let noScreenAccessText = "macOS запрещает запись экрана для Siliwave: включите её в системных настройках «Конфиденциальность и безопасность» → «Запись экрана и системного звука», затем закройте и снова откройте программу"
+func accessDenied(_ error: Error) -> Bool {
+    let e = error as NSError
+    return e.domain == SCStreamErrorDomain && e.code == SCStreamError.Code.userDeclined.rawValue
+}
 
 /// Захват как capture/__init__.py get_capturer: свои пиксели окна (SCScreenshotManager)
 /// при «ловить, пока я в других окнах», иначе область экрана.
 final class ScreenCapturer: EngineCapturer {
     let ownPixels: Bool
     private var win: WindowRef? = nil
+    private var content: (list: SCShareableContent, at: Date)? = nil
     init(ownPixels: Bool) { self.ownPixels = ownPixels }
-    func open(_ window: WindowRef) { win = window }
-    func close() { win = nil }
+    func open(_ window: WindowRef) { win = window; content = nil }
+    func close() { win = nil; content = nil }
+    /// Ловлю остановили или поставили на паузу: ждать снимка незачем.
+    var givenUp: () -> Bool = { false }
     func grab(_ box: Box?) throws -> CapturedFrame {
         guard let w = win else {
             throw NSError(domain: "capture", code: 10, userInfo: [NSLocalizedDescriptionKey: "окно закрыто"])
         }
+        do {
+            return try retried(while: { refreshedWindow(w) != nil && !accessDenied($0) && !givenUp() }) {
+                // окно растянули: место в прежнем кадре больше ничего не значит, пустой кусок — шестерёнки не видно
+                if box != nil, let now = refreshedWindow(w), (now.width, now.height) != (w.width, w.height) { return emptyFrame }
+                return try take(w, box.map(Shot.piece) ?? .whole)
+            }
+        } catch { throw accessDenied(error) ? PlainError(noScreenAccessText) : error }
+    }
+    /// Картинка для показа: не вышла — покажем следующую, ловлю она не держит.
+    func grabSmall(_ width: Int) throws -> CapturedFrame {
+        guard let w = win else { throw PlainError("окно закрыто") }
+        return try take(w, .small(width))
+    }
+    private func take(_ w: WindowRef, _ shot: Shot) throws -> CapturedFrame {
         let own = ownPixels
-        let frame = try retried(while: { refreshedWindow(w) != nil }) {
-            try runSync { own ? try await snapshotWindow(w) : try await snapshotScreenRegion(w) }
+        if content.map({ Date().timeIntervalSince($0.at) > 2 }) ?? true { // окно могли передвинуть
+            content = (try runSync { try await awaitValue { try await SCShareableContent.current } }, Date())
         }
-        return box.map { cropped(frame, $0) } ?? frame
+        let list = content!.list
+        do {
+            return try runSync { own ? try await snapshotWindow(w, shot, content: list) : try await snapshotScreenRegion(w, shot, content: list) }
+        } catch { content = nil; throw error }
     }
 }
 
@@ -165,7 +192,7 @@ func buildRealEngine(_ cfg: Config, window: WindowRef, previewS: Double, zone: R
     var problems: [String] = []
     if !CGPreflightScreenCaptureAccess() {
         CGRequestScreenCaptureAccess()
-        problems.append("macOS запрещает запись экрана для Siliwave: включите её в системных настройках «Конфиденциальность и безопасность» → «Запись экрана и системного звука», затем закройте и снова откройте программу")
+        problems.append(noScreenAccessText)
     }
     if !AXIsProcessTrusted() {
         problems.append("Универсальный доступ выключен для Siliwave: включите его в системных настройках «Конфиденциальность и безопасность» → «Универсальный доступ»")
@@ -182,14 +209,17 @@ func buildRealEngine(_ cfg: Config, window: WindowRef, previewS: Double, zone: R
     let detector: EngineDetector = BiteDetector(fingerprints: fingerprints,
                                 threshold: Float(cfg.audio.biteThreshold), refractoryS: cfg.audio.refractoryS)
     let tap = ProcessTapSource(pid: pid)
-    return FishingEngine(cfg, win,
-                         capturer: ScreenCapturer(ownPixels: cfg.run.background),
+    let capturer = ScreenCapturer(ownPixels: cfg.run.background)
+    let engine = FishingEngine(cfg, win,
+                         capturer: capturer,
                          input: input, audio: TapAudio(tap: tap), detector: detector,
                          matcherFactory: { size in RealMatcher(template: templateForSize(templates, size),
                                                               matchWidth: cfg.vision.matchWidth) },
                          refreshWindow: refreshedWindow,
                          sessionS: cfg.game.sessionMinutes > 0 ? Double(cfg.game.sessionMinutes) * 60 : nil,
                          previewS: previewS, zone: zone, knownGear: knownGear)
+    capturer.givenUp = { [weak engine] in engine?.interrupted ?? true }
+    return engine
 }
 
 // MARK: - Презентер

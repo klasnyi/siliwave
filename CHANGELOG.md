@@ -1,5 +1,14 @@
 # Changes
 
+## 2.1
+
+- Loses far fewer casts: a gear that is already found is now held also when it fades a little
+- Works lighter: while it waits for the bite, it takes only the piece of the screen around the bobber, and the live picture is taken small at once
+- When the gear is lost, the log says what was seen: how close the picture was and what was needed
+- Stop and Pause work at once also while macOS fails to give a picture of the game
+- When the permission for the screen is taken away during the fishing, Siliwave says exactly that
+- A game window resized in the middle of a cast costs this cast and is not counted as a fish
+
 ## 2.0
 
 Written anew in Swift. No Python, no OpenCV, no other libraries inside: only what macOS has.
